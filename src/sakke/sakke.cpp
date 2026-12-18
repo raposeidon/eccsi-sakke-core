@@ -14,7 +14,7 @@
 #define LOG_MODULE "SAKKE"
 #include "sakke/sakke.h"
 #include "sakke/SakkeParameterSet.h"
-#include "sakke/SAkkeGroupManager.h"
+#include "sakke/SakkeGroupManager.h"
 #include "utils/LoggerMacro.h"
 #include "utils/Random.h"
 #include "utils/EcPointParser.h"
