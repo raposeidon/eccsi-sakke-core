@@ -16,7 +16,7 @@ eccsi-sakke-core는 RFC 6507, 6508 표준을 구현하는 C++ 프로젝트로, �
 
 ## 2. 요구 사항
 
-- **CMake 3.19 이상**
+- **CMake 3.21 이상** (`CMakePresets.json`에 필요). MSVC 프리셋은 **CMake 4.2 이상** 필요
 - **OpenSSL** (암호화 작업을 위해 필수)
 
 ---
@@ -25,9 +25,10 @@ eccsi-sakke-core는 RFC 6507, 6508 표준을 구현하는 C++ 프로젝트로, �
 
 이 프로젝트는 아래 환경에서 빌드 및 테스트하였습니다.
 
-- **Windows**: Visual Studio 2022 (MSVC, x64)
-- **Windows**: MSYS2 MinGW-w64 (GCC 15, x64)
-- **Android**: NDK r27 (Clang, arm64-v8a) — 실제 기기에서 RFC 테스트 벡터 검증 완료
+- **Windows**: Visual Studio 2022, 2026 (MSVC, x64)
+- **Windows**: MSYS2 MinGW-w64 (GCC 15, 16, x64)
+- **Linux**: Ubuntu 24.04 (GCC 13, x64)
+- **Android**: NDK r27, r30 (Clang, arm64-v8a), 실제 기기에서 RFC 테스트 벡터 검증 완료
 
 ---
 
@@ -40,8 +41,8 @@ eccsi-sakke-core는 RFC 6507, 6508 표준을 구현하는 C++ 프로젝트로, �
 - Android (NDK, arm64-v8a)
 - iOS (Xcode, arm64)
 
-> ⚠️ **참고:** Windows (MSVC, MinGW)와 Android (NDK arm64-v8a) 환경에서 빌드 및 테스트하였으며,
-> 그 외 환경(Linux, iOS)의 프리셋은 참고용으로만 제공합니다.
+> ⚠️ **참고:** Windows (MSVC, MinGW), Linux (GCC), Android (NDK arm64-v8a) 환경에서 빌드 및 테스트하였으며,
+> iOS 프리셋은 참고용으로만 제공합니다.
 
 ---
 
@@ -52,6 +53,25 @@ eccsi-sakke-core는 RFC 6507, 6508 표준을 구현하는 C++ 프로젝트로, �
 
 ```cmd
 cmake --preset <preset-name>
+cmake --build --preset <preset-name>-build
+```
+
+예를 들어 `cmake --preset windows-mingw-debug`를 실행한 뒤 `cmake --build --preset windows-mingw-debug-build`를 실행합니다.
+
+MSVC 프리셋은 CMake 4.2 이상이 필요한 Visual Studio 2026 생성기를 사용합니다. Visual Studio 2022로 빌드하려면 첫 번째 명령에 `-G "Visual Studio 17 2022"`를 추가하세요.
+
+---
+
+### Linux (GCC)
+
+Linux 프리셋은 Ninja를 사용합니다. Ubuntu에서는 빌드 도구와 OpenSSL을 먼저 설치하세요.
+
+```bash
+sudo apt install cmake ninja-build g++ libssl-dev
+
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug-build
+./build/linux/gcc/debug/test_demo
 ```
 
 ---
@@ -71,7 +91,7 @@ adb shell chmod +x /data/local/tmp/test_demo
 adb shell /data/local/tmp/test_demo
 
 # logcat으로 출력 확인
-adb logcat -s "ECCSI-SAKKE/*"
+adb logcat -s ECCSI-SAKKE/APP ECCSI-SAKKE/ECCSI ECCSI-SAKKE/SAKKE
 ```
 
 Android용 OpenSSL 정적 라이브러리(arm64-v8a)는 `external/openssl-android-arm64-v8a/`에 배치해야 합니다.
@@ -81,6 +101,9 @@ Android용 OpenSSL 정적 라이브러리(arm64-v8a)는 `external/openssl-androi
 ## 6. OpenSSL 사용
 
 본 프로젝트는 OpenSSL 라이브러리를 활용하여 암호화 및 보안 관련 기능을 구현합니다. 빌드 이전에, OpenSSL이 시스템에 사전 설치되어 있거나, 외부 경로인 'external/openssl' 폴더에 미리 빌드된 라이브러리가 위치해야 합니다.
+
+현재 `external/openssl`에 있는 파일은 실제 라이브러리가 아니라 자리표시 파일입니다. CMake가 설치된 OpenSSL을 찾지 못하면 `bin`, `include`, `lib`의 내용을 실제 OpenSSL 빌드로 모두 교체해야 하며, 교체하지 않으면 빌드가 실패합니다. 설치된 OpenSSL의 위치를 지정하려면 구성 명령에 `-DOPENSSL_ROOT_DIR=<경로>`를 추가하세요.
+
 OpenSSL 라이브러리는 [공식 웹사이트](https://www.openssl.org/)에서 다운로드 가능합니다.
 
 ---
@@ -94,7 +117,11 @@ OpenSSL 라이브러리는 [공식 웹사이트](https://www.openssl.org/)에서
 test_demo.exe
 ```
 
-실행 시, 아래와 같은 디버그 로그를 확인할 수 있습니다.
+로그 마지막에 추출한 SSV가 표시되며, 이 값은 RFC 6508 테스트 벡터와 일치해야 합니다.
+
+- SAKKE Extract SSV: 123456789abcdef0123456789abcdef0
+
+중간 비밀값은 기본적으로 로그에 남기지 않습니다. RFC 문서와 비교하려면 컴파일할 때 `ECCSI_SAKKE_DEBUG_SECRETS` 매크로를 정의하세요(GCC, Clang은 구성 명령에 `-DCMAKE_CXX_FLAGS=-DECCSI_SAKKE_DEBUG_SECRETS` 추가). 운영 빌드에서는 정의하지 마세요. 정의하면 아래와 같은 로그도 표시됩니다.
 
 - extractsakke mask :  9BD4EA1E801D37E62AD2FAB0D4F5BBF7
 - extractsakke SSV result: 123456789abcdef0123456789abcdef0
@@ -115,4 +142,4 @@ test_demo.exe
 이 프로젝트는 **Apache License 2.0** 하에 제공됩니다.
 
 - 본 프로젝트는 ECCSI-SAKKE(https://github.com/jim-b/ECCSI-SAKKE, Copyright 2015 Jim Buller) 라이브러리를 C++로 포팅·파생한 것이며, Apache License 2.0의 조건을 따릅니다.
-- 자세한 사항은 NOTICE, LICENSE, THIRD_PARTY_NOTICES 파일을 참고하십시오.
+- 자세한 사항은 NOTICE, LICENSE 파일을 참고하십시오.
