@@ -10,6 +10,8 @@
 #include <openssl/provider.h>
 #include <openssl/err.h>
 #include <openssl/rand.h>
+#include <openssl/core_names.h>
+#include <openssl/params.h>
 #include <vector>
 #include <cstdint>
 #include <stdexcept>
@@ -47,7 +49,13 @@ std::vector<uint8_t> generateRandomR(size_t num_bytes) {
             throw std::runtime_error("Failed to create EVP_RAND_CTX");
         }
 
-        if (EVP_RAND_instantiate(rand_ctx, 128, 0, NULL, 0, NULL) != 1) {
+        // CTR-DRBG has no default cipher; without one instantiation fails.
+        char cipher[] = "AES-256-CTR";
+        OSSL_PARAM params[] = {
+            OSSL_PARAM_construct_utf8_string(OSSL_DRBG_PARAM_CIPHER, cipher, 0),
+            OSSL_PARAM_construct_end()
+        };
+        if (EVP_RAND_instantiate(rand_ctx, 128, 0, NULL, 0, params) != 1) {
             ERR_print_errors_fp(stderr);
             EVP_RAND_CTX_free(rand_ctx);
             EVP_RAND_free(rand_algo);
