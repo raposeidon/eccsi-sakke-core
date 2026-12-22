@@ -289,9 +289,15 @@ bool ECCSI::verify(const eccsi_sakke::utils::OctetString &message,
 {
     LOG_INFO("ECCSI::verify() called");
     // (Step 0) Check signature length (RFC 6507: r(32) + s(32) + PVT(65))
-    if (signature.size() < (32 + 32 + 65))
+    if (signature.size() != (32 + 32 + 65))
     {
         LOG_ERROR("Invalid signature length: ", signature.size());
+        return false;
+    }
+    // PVT must be an uncompressed point; OpenSSL would also accept the hybrid form (06/07)
+    if (signature.bytes()[64] != 0x04)
+    {
+        LOG_ERROR("PVT is not an uncompressed point");
         return false;
     }
 

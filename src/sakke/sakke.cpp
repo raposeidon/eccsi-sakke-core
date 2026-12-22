@@ -777,8 +777,12 @@ namespace eccsi_sakke::sakke
         LOG_DEBUG("extractsakke SED.size(): ", payload.size());
         LOG_DEBUG("extractsakke Rb_octet_count: ", Rb_octet_count);
 
-        if (payload.bytes().size() <= Rlen)
-            throw std::runtime_error("Payload too short");
+        // RFC 6508 Section 4: the Encapsulated Data is exactly an uncompressed point plus an n-bit hint.
+        if (payload.size() != Rlen + Rb_octet_count || payload.bytes()[0] != 0x04)
+        {
+            LOG_ERROR("extractsakke invalid Encapsulated Data, size=", payload.size());
+            return false;
+        }
 
         BN_ptr b(BN_new(), BN_free);
         if (!loadIdentifier(recipientId, group, b.get()))
