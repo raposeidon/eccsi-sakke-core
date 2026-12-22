@@ -41,8 +41,9 @@ namespace eccsi_sakke::eccsi {
          * @param pvt      ECCSI public verification token
          * @param ssk      ECCSI signature secret key
          * @param kpak     Community KPAK
-         * @param jRandom  Ephemeral random (32 bytes, field F_q)
          * @param signature [out] Output signature: r||s||PVT (RFC 6507)
+         * @param useTestVector If true, use the fixed j of the RFC 6507 test vector instead of a random one.
+         *                      For reproducing the RFC result only: a signature with a known j reveals the SSK.
          * @return true if successful, false otherwise (check logs)
          * @example
          *   try {

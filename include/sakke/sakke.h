@@ -46,9 +46,11 @@ public:
      * - The z parameter must be provided as an EC point in uncompressed octet string format (0x04 ...).
      * - The output payload is R || H, where R is the uncompressed EC point (0x04 | x | y), and H is the mask.
      *
-     * @param recipientId Recipient identifier (OctetString)
+     * @param recipientId Recipient identifier (OctetString, an integer in the range 2 to q-1)
      * @param z           SAKKE parameter Z (OctetString, EC point uncompressed format)
-     * @param[out] ssv    Output: derived shared secret value (n/8 bytes)
+     * @param[in,out] ssv Shared secret value (n/8 bytes). If empty, a random SSV is generated and returned.
+     *                    If not empty, the given SSV is used as is, e.g. to reproduce the RFC 6508 test vector;
+     *                    pass an empty OctetString for every new SSV.
      * @param[out] payload Output: encapsulated payload (R || H, RFC 6508 format)
      * @return true on success, false on failure
      *
@@ -93,7 +95,9 @@ public:
      * @param recipientId   Recipient identifier (OctetString)
      * @param rsk           Receiver Secret Key (RSK, OctetString; must be converted to BIGNUM)
      * @param z             SAKKE parameter Z (OctetString, EC point uncompressed format)
-     * @param payload       Encapsulated payload (R || H, as produced by encapsulation)
+     * @param payload       Encapsulated payload (R || H, exactly as produced by encapsulation)
+     *                      Rejecting a forged payload costs a full pairing, so authenticate the message
+     *                      (e.g. verify its ECCSI signature) before calling this function.
      * @param[out] ssv      [output] Extracted Shared Secret Value (SSV, n/8 bytes)
      * @return true on success, false on failure (failure is logged via LOG_ERROR)
      *

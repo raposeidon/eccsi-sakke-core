@@ -134,6 +134,8 @@ Intermediate secret values are not logged by default. To compare them with the R
 This project focuses on RFC 6507/6508 conformance and a readable code structure, and its algorithms are not optimized for performance.
 In particular, SAKKE encapsulation (SED generation) and SSV extraction rely on pairing computations and elliptic-curve point multiplications, so they may be too slow for mobile devices or for environments that process many messages.
 
+Extracting an SSV costs a full pairing even when the payload is forged. Verify the ECCSI signature of the message first, so that unauthenticated messages cannot consume CPU time.
+
 Performance optimization is intentionally left to each user. Optimize the implementation to fit your platform and requirements, and after any change, run the demo program (`test_demo`) to confirm that the RFC test vector results are unchanged.
 
 ---
