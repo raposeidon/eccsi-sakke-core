@@ -609,15 +609,10 @@ namespace eccsi_sakke::sakke
         // Prepare 2^n as the mask upper bound
         BN_set_bit(two_to_power_n_bn.get(), param.n_bits);
 
-        size_t g_pow_r_len = BN_num_bytes(g_pow_r.get());
-        if (g_pow_r_len == 0)
-        {
-            LOG_ERROR("generateSakke g_pow_r_len is 0!");
-            return false;
-        }
-        std::vector<uint8_t> g_pow_r_bytes(g_pow_r_len);
-        // Export g^r to a byte array
-        if (!BN_bn2bin(g_pow_r.get(), g_pow_r_bytes.data()))
+        // RFC 6508 Section 4: F_p elements are hashed as exactly L = Ceiling(lg(p)/8) octets,
+        // left-padded with zeros.
+        std::vector<uint8_t> g_pow_r_bytes(BN_num_bytes(p.get()));
+        if (BN_bn2binpad(g_pow_r.get(), g_pow_r_bytes.data(), static_cast<int>(g_pow_r_bytes.size())) < 0)
         {
             LOG_ERROR("generateSakke g_pow_r incorrect length!");
             return false;
@@ -816,8 +811,13 @@ namespace eccsi_sakke::sakke
         }
 
         // 4. Convert the pairing result w into a byte array for further use (e.g., as mask)
-        std::vector<uint8_t> w_bytes(BN_num_bytes(w.get()));
-        BN_bn2bin(w.get(), w_bytes.data());
+        //    RFC 6508 Section 4: exactly L = Ceiling(lg(p)/8) octets, left-padded with zeros.
+        std::vector<uint8_t> w_bytes(BN_num_bytes(p.get()));
+        if (BN_bn2binpad(w.get(), w_bytes.data(), static_cast<int>(w_bytes.size())) < 0)
+        {
+            LOG_ERROR("extractsakke failed to export w");
+            return false;
+        }
 
         // 5. (Debug) Output the value of w as a hex string for verification.
         //    w is secret: together with the public H it yields the SSV.
