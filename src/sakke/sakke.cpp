@@ -818,10 +818,12 @@ namespace eccsi_sakke::sakke
         // 4. Convert the pairing result w into a byte array for further use (e.g., as mask)
         std::vector<uint8_t> w_bytes(BN_num_bytes(w.get()));
         BN_bn2bin(w.get(), w_bytes.data());
-        OctetString w_octet(w_bytes);
 
-        // 5. (Debug) Output the value of w as a hex string for verification
-        LOG_DEBUG("extractsakke W:", w_octet.toHexString());
+        // 5. (Debug) Output the value of w as a hex string for verification.
+        //    w is secret: together with the public H it yields the SSV.
+#ifdef ECCSI_SAKKE_DEBUG_SECRETS
+        LOG_DEBUG("extractsakke W:", OctetString(w_bytes).toHexString());
+#endif
 
         /********************************************************************
          Step 3) Compute SSV = H XOR HashToIntegerRange( w, 2^n, Hash );
