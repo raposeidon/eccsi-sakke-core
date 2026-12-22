@@ -7,6 +7,7 @@
 
 #include <openssl/ec.h>
 #include <openssl/bn.h>
+#include "utils/WipeGuard.h"
 #include <memory>
 #include <string>
 #include <stdexcept>
@@ -51,6 +52,7 @@ public:
         size_t halfLen = xyHexLen / 2;
         std::string x_hex = hex.substr(2, halfLen);
         std::string y_hex = hex.substr(2 + halfLen, halfLen);
+        WipeGuard<std::string> wipe_x(x_hex), wipe_y(y_hex); // the point may be an RSK
 
         BIGNUM* x = nullptr;
         BIGNUM* y = nullptr;

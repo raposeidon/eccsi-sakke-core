@@ -7,8 +7,6 @@
 // including conversion between hex strings, plain strings, and raw byte buffers.
 
 #include "utils/OctetString.h"
-#include <sstream>
-#include <iomanip>
 #include <algorithm>
 #include <stdexcept>
 #include <cctype>
@@ -174,10 +172,15 @@ bool OctetString::isHexString(const std::string &input)
  */
 std::string OctetString::toHexString() const
 {
-    std::ostringstream oss;
-    for (auto b : data)
-        oss << std::hex << std::setw(2) << std::setfill('0') << (int)b;
-    return oss.str();
+    // Built in one allocation: a growing stream buffer would leave copies of the data behind.
+    static const char digits[] = "0123456789abcdef";
+    std::string hex(data.size() * 2, '0');
+    for (size_t i = 0; i < data.size(); ++i)
+    {
+        hex[2 * i] = digits[data[i] >> 4];
+        hex[2 * i + 1] = digits[data[i] & 0x0F];
+    }
+    return hex;
 }
 
 /**
@@ -207,7 +210,18 @@ std::string OctetString::printableString() const
  */
 void OctetString::append(const OctetString &other)
 {
-    data.insert(data.end(), other.data.begin(), other.data.end());
+    if (data.size() + other.data.size() <= data.capacity() && this != &other)
+    {
+        data.insert(data.end(), other.data.begin(), other.data.end());
+        return;
+    }
+    // Reallocate by hand so that the old buffer is wiped before it is freed.
+    std::vector<uint8_t> joined;
+    joined.reserve(data.size() + other.data.size());
+    joined.insert(joined.end(), data.begin(), data.end());
+    joined.insert(joined.end(), other.data.begin(), other.data.end());
+    secureClear(data.data(), data.size());
+    data = std::move(joined);
 }
 
 /**
@@ -216,7 +230,7 @@ void OctetString::append(const OctetString &other)
  */
 void OctetString::append(uint8_t byte)
 {
-    data.push_back(byte);
+    append(OctetString(std::vector<uint8_t>(1, byte)));
 }
 
 /**

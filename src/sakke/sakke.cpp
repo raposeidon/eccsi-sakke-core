@@ -18,6 +18,7 @@
 #include "utils/LoggerMacro.h"
 #include "utils/Random.h"
 #include "utils/EcPointParser.h"
+#include "utils/WipeGuard.h"
 #include <openssl/rand.h>
 #include <openssl/evp.h>
 #include <openssl/err.h>
@@ -31,11 +32,21 @@ namespace eccsi_sakke::sakke
 {
     std::mutex sakke_mutex;
 
+    using ByteWipe = utils::WipeGuard<std::vector<uint8_t>>;
+
     // RFC 6508 Section 2.2: an Identifier is an integer in the range 2 to q-1.
     static bool loadIdentifier(const OctetString &id, const EC_GROUP *group, BIGNUM *out)
     {
         return out && BN_bin2bn(id.bytes().data(), static_cast<int>(id.size()), out) &&
                !BN_is_zero(out) && !BN_is_one(out) && BN_cmp(out, EC_GROUP_get0_order(group)) < 0;
+    }
+
+    // Parses an RSK without leaving its hex form in freed memory.
+    static utils::EcPointParser::ECPointPtr loadRSK(const OctetString &rsk, const EC_GROUP *group)
+    {
+        std::string hex = rsk.toHexString();
+        utils::WipeGuard<std::string> wipe_hex(hex);
+        return utils::EcPointParser::fromRSK(hex, group);
     }
 
     void const SAKKE::printCurveInfo(int param_set)
@@ -619,6 +630,7 @@ namespace eccsi_sakke::sakke
         // RFC 6508 Section 4: F_p elements are hashed as exactly L = Ceiling(lg(p)/8) octets,
         // left-padded with zeros.
         std::vector<uint8_t> g_pow_r_bytes(BN_num_bytes(p.get()));
+        ByteWipe wipe_g_pow_r(g_pow_r_bytes);
         if (BN_bn2binpad(g_pow_r.get(), g_pow_r_bytes.data(), static_cast<int>(g_pow_r_bytes.size())) < 0)
         {
             LOG_ERROR("generateSakke g_pow_r incorrect length!");
@@ -812,7 +824,7 @@ namespace eccsi_sakke::sakke
         // 2. Restore the recipient's secret key (RSK, K_(b,S)) as an EC_POINT on the curve
         EC_POINT_ptr rsk_point(nullptr, EC_POINT_clear_free);
         try {
-            rsk_point = utils::EcPointParser::fromRSK(rsk.toHexString(), group);
+            rsk_point = loadRSK(rsk, group);
         } catch (const std::exception& e) {
             LOG_DEBUG("extractsakke error load rsk point.");
             return false;
@@ -831,6 +843,7 @@ namespace eccsi_sakke::sakke
         // 4. Convert the pairing result w into a byte array for further use (e.g., as mask)
         //    RFC 6508 Section 4: exactly L = Ceiling(lg(p)/8) octets, left-padded with zeros.
         std::vector<uint8_t> w_bytes(BN_num_bytes(p.get()));
+        ByteWipe wipe_w(w_bytes);
         if (BN_bn2binpad(w.get(), w_bytes.data(), static_cast<int>(w_bytes.size())) < 0)
         {
             LOG_ERROR("extractsakke failed to export w");
@@ -866,6 +879,7 @@ namespace eccsi_sakke::sakke
 
         std::vector<uint8_t> mask_vec(Rb_octet_count, 0x00);
         std::vector<uint8_t> H_vec(Rb_octet_count, 0x00);
+        ByteWipe wipe_mask(mask_vec);
 
         // BN_bn2bin은 앞쪽 0 패딩 없음. 뒤에 맞춰서 복사
         int mask_len = BN_num_bytes(mask.get());
@@ -876,7 +890,7 @@ namespace eccsi_sakke::sakke
 
         for (size_t i = 0; i < Rb_octet_count; ++i)
             H_vec[i] ^= mask_vec[i];
-        OctetString ssv(H_vec);
+        OctetString ssv(std::move(H_vec));
 #ifdef ECCSI_SAKKE_DEBUG_SECRETS
         LOG_DEBUG("extractsakke SSV result: ", ssv.toHexString());
 #endif
@@ -997,7 +1011,7 @@ namespace eccsi_sakke::sakke
         // 3. Restore RSK as EC_POINT
         EC_POINT_ptr rsk_point(nullptr, EC_POINT_clear_free);
         try {
-            rsk_point = utils::EcPointParser::fromRSK(RSK.toHexString(), group);
+            rsk_point = loadRSK(RSK, group);
         } catch (const std::exception& e) {
             LOG_ERROR("validateRSK: Failed to parse RSK: ", e.what());
             return false;

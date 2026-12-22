@@ -9,6 +9,7 @@
 #include <vector>
 #include <iostream>
 #include <stdexcept>
+#include "utils/WipeGuard.h"
 
 namespace eccsi_sakke::sakke {
 /**
@@ -67,6 +68,8 @@ public:
     {
         const size_t hash_len = hashLength(hash_type);
         std::vector<unsigned char> hash_A, hash_h, hi_concat_A, hash_vi, vprime;
+        // Everything derived from the input is secret (it determines r or the mask).
+        utils::WipeGuard<std::vector<unsigned char>> wipe_A(hash_A), wipe_concat(hi_concat_A), wipe_vi(hash_vi), wipe_v(vprime);
         BIGNUM* vprime_bn = nullptr;
         BN_CTX* bn_ctx = BN_CTX_new();
         if (!bn_ctx) {
@@ -75,7 +78,7 @@ public:
         }
 
         // 1. A = hashfn(s)
-        if (!hash(hash_A, std::vector<unsigned char>(s, s + s_len), hash_type)) {
+        if (!hash(hash_A, s, s_len, hash_type)) {
             std::cerr << "Hash of input failed!\n";
             BN_CTX_free(bn_ctx);
             return false;
@@ -91,7 +94,7 @@ public:
         vprime.assign(l * hash_len, 0);
         for (unsigned int i = 0; i < l; ++i) {
             // h_i = hashfn(h_(i-1))
-            if (!hash(hash_h, hash_h, hash_type)) {
+            if (!hash(hash_h, hash_h.data(), hash_h.size(), hash_type)) {
                 BN_CTX_free(bn_ctx);
                 return false;
             }
@@ -100,7 +103,7 @@ public:
             hi_concat_A.reserve(2 * hash_len);
             hi_concat_A.insert(hi_concat_A.end(), hash_h.begin(), hash_h.end());
             hi_concat_A.insert(hi_concat_A.end(), hash_A.begin(), hash_A.end());
-            if (!hash(hash_vi, hi_concat_A, hash_type)) {
+            if (!hash(hash_vi, hi_concat_A.data(), hi_concat_A.size(), hash_type)) {
                 BN_CTX_free(bn_ctx);
                 return false;
             }
@@ -127,12 +130,13 @@ private:
      * @brief Computes hash of input using specified HashType via EVP_Digest.
      * @param[out] output    Output vector (digest)
      * @param[in]  input     Input data
+     * @param[in]  input_len Length of the input data
      * @param[in]  hash_type Hash algorithm
      * @return True on success, false on failure.
      */
     static bool hash(
         std::vector<unsigned char>& output,
-        const std::vector<unsigned char>& input,
+        const unsigned char* input, size_t input_len,
         HashType hash_type)
     {
         const EVP_MD* md = nullptr;
@@ -144,7 +148,7 @@ private:
         }
         output.resize(hashLength(hash_type));
         unsigned int digest_len = 0;
-        return EVP_Digest(input.data(), input.size(),
+        return EVP_Digest(input, input_len,
                           output.data(), &digest_len, md, nullptr) == 1;
     }
 };
