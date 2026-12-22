@@ -36,22 +36,27 @@ std::pair<EC_GROUP*, EC_POINT*> SakkeGroupManager::getGroup(const int paramSetId
     }
 
     auto group_and_basePoint = createGroup(*param);
-    groupMap_[paramSetId] = group_and_basePoint;
+    if (group_and_basePoint.first)
+        groupMap_[paramSetId] = group_and_basePoint;  // do not cache a failure
     return group_and_basePoint;
 }
 
 std::pair<EC_GROUP*, EC_POINT*> SakkeGroupManager::createGroup(const eccsi_sakke::sakke::SakkeParameterSet& param) {
     BIGNUM* p = nullptr, *a = nullptr, *b = nullptr;
     BIGNUM* Gx = nullptr, *Gy = nullptr;
+    BIGNUM* q = nullptr, *cofactor = nullptr;
 
     if (!BN_hex2bn(&p, param.p.c_str()) ||
     !BN_dec2bn(&a, param.a.c_str()) ||
     !BN_dec2bn(&b, param.b.c_str()) ||
     !BN_hex2bn(&Gx, param.Px.c_str())||
-    !BN_hex2bn(&Gy, param.Py.c_str())) {
+    !BN_hex2bn(&Gy, param.Py.c_str()) ||
+    !BN_hex2bn(&q, param.q.c_str()) ||
+    !BN_dec2bn(&cofactor, "4")) {   // #E(F_p) = p + 1 = 4q (RFC 6508 Section 2.1)
         LOG_ERROR("Failed to convert parameter string to BIGNUM");
         BN_free(p); BN_free(a); BN_free(b);
         BN_free(Gx); BN_free(Gy);
+        BN_free(q); BN_free(cofactor);
         return {nullptr, nullptr};
     }
 
@@ -60,19 +65,26 @@ std::pair<EC_GROUP*, EC_POINT*> SakkeGroupManager::createGroup(const eccsi_sakke
         LOG_ERROR("Failed to create EC_GROUP");
         BN_free(p); BN_free(a); BN_free(b);
         BN_free(Gx); BN_free(Gy);
+        BN_free(q); BN_free(cofactor);
         return {nullptr, nullptr};
     }
     
     EC_POINT* P = EC_POINT_new(group);
-    if (!P || !EC_POINT_set_affine_coordinates(group, P, Gx, Gy, nullptr)) {
-        LOG_ERROR("Failed to create generator point");
-        EC_GROUP_free(group);
-        EC_POINT_free(P);
-        return {nullptr, nullptr};
-    }
+    // With the order and cofactor set, EC_POINT_mul uses OpenSSL's constant-time ladder;
+    // without them it falls back to a variable-time multiplication.
+    const bool ok = P && EC_POINT_set_affine_coordinates(group, P, Gx, Gy, nullptr) &&
+                    EC_GROUP_set_generator(group, P, q, cofactor);
 
     BN_free(p); BN_free(a); BN_free(b);
     BN_free(Gx); BN_free(Gy);
+    BN_free(q); BN_free(cofactor);
+
+    if (!ok) {
+        LOG_ERROR("Failed to set up the generator point");
+        EC_POINT_free(P);
+        EC_GROUP_free(group);
+        return {nullptr, nullptr};
+    }
 
     return {group, P};
 }

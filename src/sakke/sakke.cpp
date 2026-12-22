@@ -31,6 +31,13 @@ namespace eccsi_sakke::sakke
 {
     std::mutex sakke_mutex;
 
+    // RFC 6508 Section 2.2: an Identifier is an integer in the range 2 to q-1.
+    static bool loadIdentifier(const OctetString &id, const EC_GROUP *group, BIGNUM *out)
+    {
+        return out && BN_bin2bn(id.bytes().data(), static_cast<int>(id.size()), out) &&
+               !BN_is_zero(out) && !BN_is_one(out) && BN_cmp(out, EC_GROUP_get0_order(group)) < 0;
+    }
+
     void const SAKKE::printCurveInfo(int param_set)
     {
         auto group_and_generator = SakkeGroupManager::getInstance().getGroup(param_set);
@@ -463,6 +470,13 @@ namespace eccsi_sakke::sakke
         }
         BN_ptr p(raw_p, BN_free), q(raw_q, BN_free), g(raw_g, BN_free);
 
+        BN_ptr b(BN_new(), BN_free);
+        if (!loadIdentifier(recipientId, group, b.get()))
+        {
+            LOG_ERROR("generateSakke recipientId is out of range (2 to q-1)");
+            return false;
+        }
+
         /********************************************************************
          step 1) Select a random ephemeral integer value for the SSV
                 in the range 0 to 2^n - 1;
@@ -503,12 +517,8 @@ namespace eccsi_sakke::sakke
 
         /********************************************************************
          step 3) Compute R_(b,S) = [r]([b]P + Z_S) in E(F_p);
-            Rewrite to use OpenSSL vector scale and sum (EC_POINTs_mul).
-            Note that P has been set as the base-point in E_j so only Z and
-            its scalar are placed in the vector.  Note also that the storage
-            used for Z is reused for the result Rb.
-
-            Compute R_(b,S) = [r][b]P + [r]Z_S
+            r is secret, so it is used in a single EC_POINT_mul, which takes
+            the constant-time ladder (EC_POINTs_mul with several points does not).
         *********************************************************************/
         EC_POINT_ptr Z_S(nullptr, EC_POINT_free);
         try {
@@ -518,27 +528,24 @@ namespace eccsi_sakke::sakke
             return false;
         }
 
-        // 1. rb = r * b
-        BN_ptr rb(BN_new(), BN_clear_free);
-        BN_ptr b(BN_new(), BN_free);
-        BN_bin2bn(recipientId.bytes().data(), recipientId.bytes().size(), b.get());
-        if (!BN_mul(rb.get(), r.get(), b.get(), ctx.get()))
+        // 1. Q = [b]P + Z_S
+        EC_POINT_ptr Q(EC_POINT_new(group), EC_POINT_free);
+        if (!Q || !EC_POINT_mul(group, Q.get(), nullptr, basePoint, b.get(), ctx.get()) ||
+            !EC_POINT_add(group, Q.get(), Q.get(), Z_S.get(), ctx.get()))
         {
-            throw std::runtime_error("BN_mul failed for r * b");
-        }
-        // 2. array
-        const EC_POINT *points[2] = {basePoint, Z_S.get()};
-        const BIGNUM *scalars[2] = {rb.get(), r.get()};
-
-        // 3. R_(b,S)
-        EC_POINT_ptr R_bS(EC_POINT_new(group), EC_POINT_free);
-        if (!EC_POINTs_mul(group, R_bS.get(), nullptr, 2, points, scalars, ctx.get()))
-        {
-            LOG_ERROR("generateSakke EC_POINTs_mul failed for R_(b,S)");
+            LOG_ERROR("generateSakke failed to compute [b]P + Z_S");
             return false;
         }
 
-        // 4. R_bs coordinates(x, y)
+        // 2. R_(b,S) = [r]Q
+        EC_POINT_ptr R_bS(EC_POINT_new(group), EC_POINT_free);
+        if (!R_bS || !EC_POINT_mul(group, R_bS.get(), nullptr, Q.get(), r.get(), ctx.get()))
+        {
+            LOG_ERROR("generateSakke EC_POINT_mul failed for R_(b,S)");
+            return false;
+        }
+
+        // 3. R_bs coordinates(x, y)
         BN_ptr Rbx(BN_new(), BN_free), Rby(BN_new(), BN_free);
         if (!EC_POINT_get_affine_coordinates_GFp(group, R_bS.get(), Rbx.get(), Rby.get(), ctx.get()))
         {
@@ -773,6 +780,13 @@ namespace eccsi_sakke::sakke
         if (payload.bytes().size() <= Rlen)
             throw std::runtime_error("Payload too short");
 
+        BN_ptr b(BN_new(), BN_free);
+        if (!loadIdentifier(recipientId, group, b.get()))
+        {
+            LOG_ERROR("extractsakke recipientId is out of range (2 to q-1)");
+            return false;
+        }
+
         OctetString R_data = payload.slice(0, Rlen);
         OctetString H_data = payload.slice(Rlen, Rb_octet_count);
 
@@ -866,8 +880,6 @@ namespace eccsi_sakke::sakke
         /********************************************************************
          Step 4) Compute r = HashToIntegerRange( SSV || b, q, Hash );
         *********************************************************************/
-        BN_ptr b(BN_new(), BN_free);
-        BN_bin2bn(recipientId.bytes().data(), recipientId.bytes().size(), b.get());
         OctetString ssv_with_id(ssv);
         ssv_with_id.append(recipientId);
 #ifdef ECCSI_SAKKE_DEBUG_SECRETS
@@ -972,12 +984,11 @@ namespace eccsi_sakke::sakke
         }
 
         // 2. Convert user_id to BIGNUM (a)
-        BIGNUM* a_raw = BN_bin2bn(user_id.bytes().data(), user_id.size(), nullptr);
-        if (!a_raw) {
-            LOG_ERROR("validateRSK: Failed to convert user_id to BIGNUM");
+        BN_ptr a_bn(BN_new(), BN_free);
+        if (!loadIdentifier(user_id, group, a_bn.get())) {
+            LOG_ERROR("validateRSK: user_id is out of range (2 to q-1)");
             return false;
-		}
-		BN_ptr a_bn(a_raw, BN_free);
+        }
 
         // 3. Restore RSK as EC_POINT
         EC_POINT_ptr rsk_point(nullptr, EC_POINT_clear_free);
